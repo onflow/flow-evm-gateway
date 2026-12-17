@@ -13,10 +13,14 @@ RUN go mod download
 RUN go mod verify
 
 ARG VERSION
-ARG ARCH
+# TARGETARCH is set automatically by buildx for the target platform
+# ("amd64" for linux/amd64, "arm64" for linux/arm64). When invoking
+# `docker build` directly without buildx, pass --build-arg
+# TARGETARCH=amd64 (or arm64) explicitly.
+ARG TARGETARCH
 
 # Build binary
-RUN CGO_ENABLED=1 GOOS=linux GOARCH=$ARCH go build -o bin -ldflags="-X github.com/onflow/flow-evm-gateway/api.Version=$VERSION" -trimpath cmd/main.go
+RUN CGO_ENABLED=1 GOOS=linux GOARCH=$TARGETARCH go build -o bin -ldflags="-X github.com/onflow/flow-evm-gateway/api.Version=$VERSION" -trimpath cmd/main.go
 RUN chmod a+x bin
 
 # RUN APP
