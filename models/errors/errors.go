@@ -7,6 +7,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common/hexutil"
+	gethCore "github.com/ethereum/go-ethereum/core"
 	gethVM "github.com/ethereum/go-ethereum/core/vm"
 )
 
@@ -51,6 +52,27 @@ var (
 	// ErrHeightOutOfRange indicates the requested height is out of available range
 	ErrHeightOutOfRange = fmt.Errorf("%w %w", ErrInvalid, errors.New("height not in available range"))
 )
+
+// InFlightNonceError wraps ErrInFlightNonce with the offending and next
+// acceptable nonce, so the rejection is self-diagnosable.
+func InFlightNonceError(txNonce, nextAcceptableNonce uint64) error {
+	return fmt.Errorf("%w: transaction nonce %d, next acceptable nonce %d",
+		ErrInFlightNonce, txNonce, nextAcceptableNonce)
+}
+
+// NonceTooLowError wraps geth's ErrNonceTooLow with the next nonce the node
+// would accept, matching the error format of the major execution clients.
+func NonceTooLowError(txNonce, nextNonce uint64) error {
+	return fmt.Errorf("%w: next nonce %d, tx nonce %d",
+		gethCore.ErrNonceTooLow, nextNonce, txNonce)
+}
+
+// NonceTooHighError wraps geth's ErrNonceTooHigh with the highest nonce the
+// pool will accept before the transaction becomes unreachable.
+func NonceTooHighError(txNonce, maxAcceptableNonce uint64) error {
+	return fmt.Errorf("%w: tx nonce %d, max acceptable nonce %d",
+		gethCore.ErrNonceTooHigh, txNonce, maxAcceptableNonce)
+}
 
 func NewEndpointNotSupportedError(endpoint string) error {
 	return fmt.Errorf("%w: %s", ErrEndpointNotSupported, endpoint)

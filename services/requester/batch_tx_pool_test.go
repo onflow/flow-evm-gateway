@@ -9,6 +9,7 @@ import (
 	"time"
 
 	gethCommon "github.com/ethereum/go-ethereum/common"
+	gethCore "github.com/ethereum/go-ethereum/core"
 	gethTypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/onflow/flow-evm-gateway/config"
@@ -531,4 +532,59 @@ func Test_BatchTxPool_SubmissionSuccessNonRegressionMerge(t *testing.T) {
 
 	assert.Greater(t, q.lastSubmittedAt, lastSubmittedAt)
 	assert.Greater(t, q.lastSubmittedNonce, lastSubmittedNonce)
+}
+
+// Test_BatchTxPool_Add_NonceErrors asserts nonce rejections carry the offending
+// nonce and the next acceptable one, while errors.Is still matches the sentinel.
+func Test_BatchTxPool_Add_NonceErrors(t *testing.T) {
+	newPool := func(stateNonce uint64) *BatchTxPool {
+		return &BatchTxPool{
+			SingleTxPool: &SingleTxPool{
+				logger:      zerolog.Nop(),
+				txPublisher: models.NewPublisher[*gethTypes.Transaction](),
+				collector:   metrics.NopCollector,
+				config: config.Config{
+					TxBatchMode:     true,
+					TxBatchInterval: time.Second,
+					FlowNetworkID:   flowGo.Emulator,
+				},
+			},
+			nonceProvider: &fakeNonceProvider{nonce: stateNonce},
+			txQueues:      map[gethCommon.Address]*txQueue{},
+		}
+	}
+
+	key, err := crypto.GenerateKey()
+	require.NoError(t, err)
+	addr := crypto.PubkeyToAddress(key.PublicKey)
+
+	t.Run("nonce below the state frontier", func(t *testing.T) {
+		pool := newPool(10)
+		err := pool.Add(context.Background(), signedTestTx(t, key, 9, 1))
+		require.Error(t, err)
+		assert.ErrorIs(t, err, gethCore.ErrNonceTooLow)
+		assert.Contains(t, err.Error(), "next nonce 10")
+		assert.Contains(t, err.Error(), "tx nonce 9")
+	})
+
+	t.Run("nonce beyond the lookahead", func(t *testing.T) {
+		pool := newPool(10)
+		err := pool.Add(context.Background(), signedTestTx(t, key, 10+maxNonceLookahead+1, 1))
+		require.Error(t, err)
+		assert.ErrorIs(t, err, gethCore.ErrNonceTooHigh)
+		assert.Contains(t, err.Error(), "tx nonce 61")
+		assert.Contains(t, err.Error(), "max acceptable nonce 60")
+	})
+
+	t.Run("in-flight nonce", func(t *testing.T) {
+		pool := newPool(5)
+		pool.eoaQueueEntry(addr).lastSubmittedAt = time.Now()
+		pool.eoaQueueEntry(addr).lastSubmittedNonce = 5
+
+		err := pool.Add(context.Background(), signedTestTx(t, key, 5, 1))
+		require.Error(t, err)
+		assert.ErrorIs(t, err, errs.ErrInFlightNonce)
+		assert.Contains(t, err.Error(), "transaction nonce 5")
+		assert.Contains(t, err.Error(), "next acceptable nonce 6")
+	})
 }

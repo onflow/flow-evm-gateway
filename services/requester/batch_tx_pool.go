@@ -360,7 +360,17 @@ func (t *BatchTxPool) Add(
 	}
 	// Reject any transaction with a nonce that has already been submitted.
 	if !eoaQueue.lastSubmittedAt.IsZero() && tx.Nonce() <= eoaQueue.lastSubmittedNonce {
-		return errs.ErrInFlightNonce
+		nextAcceptableNonce := eoaQueue.lastSubmittedNonce + 1
+		err := errs.InFlightNonceError(tx.Nonce(), nextAcceptableNonce)
+		t.logger.Warn().Err(err).
+			Str("tx_hash", tx.Hash().Hex()).
+			Msgf(
+				"rejected in-flight nonce %d for EOA: %s, next acceptable nonce: %d",
+				tx.Nonce(),
+				from.Hex(),
+				nextAcceptableNonce,
+			)
+		return err
 	}
 
 	userTx := pooledEvmTx{
@@ -376,6 +386,12 @@ func (t *BatchTxPool) Add(
 			"failed to get nonce for EOA: %s", from,
 		)
 		return err
+	}
+
+	// Reject nonces the local state index has already passed, and nonces too
+	// far ahead to become reachable, before they occupy the queue.
+	if tx.Nonce() < nonce {
+		return errs.NonceTooLowError(tx.Nonce(), nonce)
 	}
 
 	// Check the `txQueue` for an entry with the given EOA. If enough spacing
@@ -415,6 +431,13 @@ func (t *BatchTxPool) Add(
 	// not grow the queue and is allowed even at the cap.
 	if !existsAtNonce && eoaQueue.size() >= maxEOAQueueSize {
 		return errs.ErrTxPoolFull
+	}
+
+	// A nonce beyond the lookahead is unreachable before the queue drains, so
+	// reject it rather than let it occupy a slot. Checked after the capacity
+	// cap, which is the more actionable error when the queue is full.
+	if tx.Nonce() > nonce+maxNonceLookahead {
+		return errs.NonceTooHighError(tx.Nonce(), nonce+maxNonceLookahead)
 	}
 
 	eoaQueue.txs[tx.Nonce()] = userTx
