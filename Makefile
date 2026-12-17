@@ -155,7 +155,10 @@ docker-build:
 ifdef GOARCH
 	$(eval ARCH=$(GOARCH))
 endif
-	docker build --build-arg VERSION="$(VERSION)" --build-arg ARCH=$(ARCH)  -f Dockerfile -t "$(CONTAINER_REGISTRY)/flow-evm-gateway:$(IMAGE_TAG)" \
+	# --platform drives Dockerfile's TARGETARCH (set by BuildKit per
+	# target platform) and keeps the Go build's GOARCH in sync. Needs
+	# QEMU/binfmt_misc when the selected platform is not native.
+	docker build --platform linux/$(ARCH) --build-arg VERSION="$(VERSION)" -f Dockerfile -t "$(CONTAINER_REGISTRY)/flow-evm-gateway:$(IMAGE_TAG)" \
 		--label "git_commit=$(COMMIT)" --label "git_tag=$(IMAGE_TAG)" .
 
 # Install image version from container registry
