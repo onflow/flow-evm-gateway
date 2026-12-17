@@ -36,11 +36,27 @@ jobs:
         with:
           registry-type: public
 
+      # Enables arm64 image builds on the amd64 GitHub-hosted runner by
+      # registering binfmt_misc + qemu-user handlers. The arm64 leg runs
+      # under QEMU emulation, so it is noticeably slower than the native
+      # amd64 leg: expect the whole job to take ~25-35 minutes.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Builds and pushes a multi-arch OCI image index (linux/amd64 +
+      # linux/arm64) so Macs (Apple Silicon) and Linux arm64 hosts can
+      # pull without Rosetta/QEMU at runtime. TARGETARCH is set per stage
+      # by buildx and consumed by the Dockerfile's go build.
       - name: Build and push
-        run: |-
-          docker build \
-            --build-arg VERSION="${{ inputs.tag }}" \
-            --build-arg ARCH=amd64 \
-            -t ${{ env.DOCKER_IMAGE_URL }}:${{ inputs.tag }} \
-            --file Dockerfile .
-          docker push ${{ env.DOCKER_IMAGE_URL }}:${{ inputs.tag }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.DOCKER_IMAGE_URL }}:${{ inputs.tag }}
+          build-args: |
+            VERSION=${{ inputs.tag }}
